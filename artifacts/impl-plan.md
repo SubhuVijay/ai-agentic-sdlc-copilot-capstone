@@ -2,8 +2,8 @@
 
 ## Scope and approved decisions
 
-This plan implements the approved `requirements.md`, `architecture.md`, and
-`design-review.md` without changing the existing list or pickup contracts.
+This plan implements the approved `artifacts/requirements.md`, `artifacts/architecture.md`, and
+`artifacts/design-review.md` without changing the existing list or pickup contracts.
 The overdue response is `{"holds":[...]}` with `id`, `title`, `patron`,
 `readySince`, `status`, `phone`, and `waitingDays`; an empty result is
 `{"holds":[]}`. Supplied `days` values must be positive integers, with

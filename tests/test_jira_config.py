@@ -37,7 +37,7 @@ class StorySourceTests(unittest.TestCase):
                             "baseUrl": "https://example.atlassian.net",
                             "email": "dev@example.com",
                             "apiToken": "  ",
-                            "issueKey": "DOC-SYNC-1",
+                            "issueKey": "HOLD-21",
                         },
                     }
                 ),
@@ -56,7 +56,7 @@ class StorySourceTests(unittest.TestCase):
                         "baseUrl": "https://example.atlassian.net/",
                         "email": " dev@example.com ",
                         "apiToken": "token-value",
-                        "issueKey": "DOC-SYNC-1",
+                        "issueKey": "HOLD-21",
                     }
                 ),
                 encoding="utf-8",
@@ -65,7 +65,7 @@ class StorySourceTests(unittest.TestCase):
         self.assertEqual(settings["source"], "jira")
         self.assertEqual(settings["jira"]["baseUrl"], "https://example.atlassian.net")
         self.assertEqual(settings["jira"]["email"], "dev@example.com")
-        self.assertEqual(settings["jira"]["issueKey"], "DOC-SYNC-1")
+        self.assertEqual(settings["jira"]["issueKey"], "HOLD-21")
 
     def test_file_source_does_not_need_a_token(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -84,13 +84,13 @@ class StorySourceTests(unittest.TestCase):
             root = Path(directory)
             document = root / "story.docx"
             output = root / "user-story.md"
-            _write_docx(document, "Heading1", "Automated Documentation Sync", "Read the repository and write a snapshot.")
+            _write_docx(document, "Heading1", "Show holds that have waited too long", "List ready holds past the pickup window.")
             code = loader.main(["--word", str(document), "--output", str(output)])
             text = output.read_text(encoding="utf-8")
         self.assertEqual(code, 0)
-        self.assertIn("# Automated Documentation Sync", text)
+        self.assertIn("# Show holds that have waited too long", text)
         self.assertIn("**Source:** Word document story.docx", text)
-        self.assertIn("Read the repository and write a snapshot.", text)
+        self.assertIn("List ready holds past the pickup window.", text)
 
     def test_confluence_storage_becomes_text(self):
         html = "<h1>Story</h1><p>Sync the docs.</p><ul><li>Not Found</li></ul><script>secret</script>"

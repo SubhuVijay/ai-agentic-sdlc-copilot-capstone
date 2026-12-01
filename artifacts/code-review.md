@@ -3,8 +3,8 @@
 ## Review scope and disposition
 
 The implementation under `src/holdshelf/` and its relevant tests in
-`tests/test_holdshelf.py` were reviewed against `requirements.md`,
-`architecture.md`, `design-review.md`, and `impl-plan.md`. No production code
+`tests/test_holdshelf.py` were reviewed against `artifacts/requirements.md`,
+`artifacts/architecture.md`, `artifacts/design-review.md`, and `artifacts/impl-plan.md`. No production code
 or tests were changed during this review. All review areas below are marked
 with their disposition.
 
@@ -92,7 +92,7 @@ shared renderer.
 standard-library modules. No new package, lockfile change, or third-party
 dependency is introduced by the implementation, so there are no added
 package versions requiring vulnerability review. This is consistent with the
-standard-library technology choice in `architecture.md` and the repository
+standard-library technology choice in `artifacts/architecture.md` and the repository
 description in `README.md`.
 
 ## Overall disposition

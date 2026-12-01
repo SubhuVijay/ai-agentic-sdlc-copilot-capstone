@@ -2,7 +2,7 @@
 
 ## Review scope
 
-This review covers the approved `requirements.md` and `architecture.md` for
+This review covers the approved `artifacts/requirements.md` and `artifacts/architecture.md` for
 the additive overdue-holds capability. The existing implementation was
 inspected to identify compatibility, failure-path, and testability risks. No
 production code or implementation plan is included.
@@ -23,7 +23,7 @@ architecture and are not reopened by this review:
 
 The human resolved all findings in this review. The decisions are recorded
 below and the corresponding agreed changes are reflected in
-`architecture.md`.
+`artifacts/architecture.md`.
 
 ## Findings requiring decisions
 
@@ -114,5 +114,5 @@ windows, invalid values, empty results, and date boundaries.
 ## Review outcome
 
 All findings are resolved. The approved decisions are reflected in
-`architecture.md`; no implementation plan is requested or provided in this
+`artifacts/architecture.md`; no implementation plan is requested or provided in this
 step.

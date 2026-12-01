@@ -47,3 +47,6 @@ yarn-error.log*
 
 # Generated documentation snapshot
 docs/output/
+
+# Interrupted run-state writes
+runs/**/*.tmp

@@ -2,7 +2,7 @@
 
 ## Scope
 
-This architecture supports HOLD-21 and the approved `requirements.md` only. It
+This architecture supports HOLD-21 and the approved `artifacts/requirements.md` only. It
 adds an overdue-holds capability to the existing hold shelf without replacing
 the existing hold list or changing the pickup action.
 

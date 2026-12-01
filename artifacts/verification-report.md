@@ -2,13 +2,12 @@
 
 ## Scope and prerequisites
 
-- Approved artifacts read: `requirements.md`, `architecture.md`,
-  `design-review.md`, `impl-plan.md`, and `code-review.md`.
+- Approved artifacts read: `artifacts/requirements.md`, `artifacts/architecture.md`,
+  `artifacts/design-review.md`, `artifacts/impl-plan.md`, and `artifacts/code-review.md`.
 - Story and guidance read: `docs/user-story.md`,
-  `.github/skills/agentic-sdlc/SKILL.md`,
-  `.github/skills/agentic-sdlc/verify.md`, and
+  `.github/skills/agentic-sdlc/SKILL.md` (Step 7 — Verify), and
   `.github/instructions/sdlc-artifacts.instructions.md`.
-- `code-review.md` is present and reports no open blocker.
+- `artifacts/code-review.md` is present and reports no open blocker.
 - Implementation inspected: `src/holdshelf/catalog.py`,
   `src/holdshelf/overdue.py`, `src/holdshelf/server.py`, and
   `src/holdshelf/static/index.html`.

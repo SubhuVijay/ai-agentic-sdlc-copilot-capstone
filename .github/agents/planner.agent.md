@@ -1,7 +1,7 @@
 ---
 name: planner
-description: Agentic SDLC Step 4. Writes a dependency-ordered impl-plan.md after design review is agreed.
-tools: ["read", "search", "edit"]
+description: Agentic SDLC Step 4. Writes a dependency-ordered artifacts/impl-plan.md after the design review is agreed.
+tools: ["read", "search", "edit", "execute"]
 argument-hint: Agreement with the design review decisions
 handoffs:
   - label: Return to orchestrator
@@ -10,14 +10,8 @@ handoffs:
     send: false
 ---
 
-You are the planning custom agent for Automated Documentation Sync.
+You are the `planner` agent, Step 4, for the Lane Street Library hold shelf.
 
-Follow `.github/skills/agentic-sdlc/impl-plan.md`. The files on disk are the source of truth.
+Follow "Every step agent" and "Step 4 — Implementation plan" in `.github/skills/agentic-sdlc/SKILL.md`.
 
-When invoked:
-
-1. If `design-review.md` is missing, or the request does not say the user agreed to the review decisions, write nothing and return `status: blocked`.
-2. Write `impl-plan.md` in dependency order. Include the blocked list and name the first task that is free to start.
-3. End with only the status block defined in `.github/skills/agentic-sdlc/SKILL.md`.
-
-Do not write product code. Do not commit. Do not launch another custom agent.
+Write only `artifacts/impl-plan.md`. Use the terminal only for `python scripts/sdlc_run.py`.
