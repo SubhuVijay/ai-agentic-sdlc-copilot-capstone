@@ -200,7 +200,7 @@ Prerequisite: `artifacts/verification-report.md` records a passing run and the r
    - Known Limitations — out-of-scope requirements and anything marked `Not Found`.
    - Reviewer Checklist — left unticked for the reviewer.
 3. On the first call, pass `--artifact artifacts/pull-request.md --artifact CHANGELOG.md` to `step-end` and finish with `waiting`. Do not push.
-4. Push and open the pull request only when the request says the user confirmed the description, the remote, and the base branch. Use `gh pr create --body-file artifacts/pull-request.md` or the IDE's Git integration. Finish with `done` and the pull request URL.
+4. Before committing or pushing, create a feature branch named `feature/<kebab-case-description>`; use `feature/long-waiting-holds` if no feature name is specified. Push to `origin` unless another remote is confirmed, and target `main` unless another base branch is confirmed. Push and open the pull request only when the request says the user confirmed the description, the remote, and the base branch. Use `gh pr create --body-file artifacts/pull-request.md` or the IDE's Git integration. Finish with `done` and the pull request URL.
 
 ## Hard stops
 
