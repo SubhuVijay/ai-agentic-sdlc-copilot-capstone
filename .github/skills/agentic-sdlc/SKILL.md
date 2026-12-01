@@ -71,12 +71,13 @@ tokens: <token usage>
 
 `orchestrator` coordinates. It has no edit tool, so it cannot write step files. It runs only `python scripts/sdlc_run.py`.
 
-1. List which files exist in `artifacts/` without opening them, and name the active step.
-2. When the user approves a step, run `python scripts/sdlc_run.py approve --step <number>` before handing off the next one.
-3. Where the `agent` tool is available, call that one custom agent with a brief: the step, the approved artifact paths, and the user's latest answers or named task. Then stop.
-4. Where it is not available, including Visual Studio, point the user at that step's handoff or prompt file, then stop.
-5. On `waiting`, show the questions. On `done`, show the summary, time, and tokens and wait for approval. On `blocked`, report the blocker.
-6. When the user asks to start over on a new story, run `python scripts/sdlc_run.py start`.
+1. List which files exist in `artifacts/` without opening them, and identify the active step and its prerequisite. Use `python scripts/sdlc_run.py report` as needed to check the recorded run status and approval; artifact existence alone is not evidence of approval. If the prerequisite or approval state is missing or unclear, stop and ask the user. Never infer it.
+2. After any step agent returns, report that step's status, artifact path(s), summary, and questions (also include blockers, time, and tokens when supplied), then stop. Do not start or delegate another agent in the same turn.
+3. If the agent returns `waiting`, relay its listed questions and stop. Do not approve or advance. After the user answers, delegate only that same step agent to finish the current step, passing the answers; wait for its result. Answers to clarification questions are not approval.
+4. A step may be approved only after that step is complete (`done`) and the orchestrator has reported its result. Approval applies only to the current step's completed artifact(s); it never authorizes a later step. Require a new, explicit user statement approving the current artifact(s) after they were reported. Generic “continue,” a broad request to finish the flow, a handoff/button click, or an approval given for an earlier step is not approval.
+5. Only after receiving that new, explicit approval, record it with `python scripts/sdlc_run.py approve --step <number>`. Then delegate exactly one next step, with a brief naming that step, the approved artifact paths, and the user's latest answers or named task, and stop. Never record an approval and delegate multiple steps in one turn. For the completed final step, report and stop; there is no next step to delegate.
+6. Where the `agent` tool is unavailable, including Visual Studio, after recording the current approval point the user to exactly one next step's handoff or prompt file, then stop. The pointer is not approval and must not imply that another step is already approved.
+7. When the user asks to start over on a new story, run `python scripts/sdlc_run.py start`; this does not approve any step.
 
 ## Tracker
 
@@ -211,4 +212,7 @@ Prerequisite: `artifacts/verification-report.md` records a passing run and the r
 - Do not print secrets, `.env` values, tokens, or credential file contents.
 - Do not skip a gate because a later prompt was run.
 - Do not perform a step inside `orchestrator`. Hand it to that step's custom agent.
-- Do not start the next step before the user approves the current one.
+- Do not start the next step before the user explicitly approves the current completed artifact(s), and the orchestrator records that approval for the current step.
+- After any step-agent result, report it and stop; do not chain agents in one turn.
+- Generic continuation requests, broad requests to finish the flow, handoffs, and prior-step approvals never authorize a later step.
+- If approval or prerequisite state is unclear, stop and ask rather than infer.
