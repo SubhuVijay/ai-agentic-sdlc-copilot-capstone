@@ -1,118 +1,42 @@
-# Design Review — HOLD-21
+# Lane Street Library Hold Shelf — Design Review
 
-## Review scope
+## Review Basis
 
-This review covers the approved `artifacts/requirements.md` and `artifacts/architecture.md` for
-the additive overdue-holds capability. The existing implementation was
-inspected to identify compatibility, failure-path, and testability risks. No
-production code or implementation plan is included.
+The requirements and architecture were reviewed for failure handling, secret and patron-phone handling, component boundaries, missing-data/Not Found behavior, and excluded scope.
 
-## Approved baseline
+## Findings
 
-The following decisions are already approved in the requirements and
-architecture and are not reopened by this review:
+| Severity | ID | Risk or gap | Recommended decision |
+|---|---|---|---|
+| Blocker | BR-1 | The library timezone configuration key and mechanism are unresolved. The architecture requires one local timezone, but no fallback or validation rule is defined. Divergent or accidental default timezone behavior would make page/API classification inconsistent. | Decide the exact existing configuration key/mechanism and the behavior when it is missing or invalid. |
+| Blocker | BR-2 | The repository contract does not distinguish missing files, empty repositories, malformed hold records, and other repository failures in a concrete way. The architecture names these distinctions but does not define the service/API mapping. | Agree the repository result/error contract and map it explicitly to empty collection, service error, or not-found behavior. |
+| Blocker | BR-3 | Not-found behavior is not defined for a missing hold or for repository/API failures. The architecture refers to existing API conventions, but no status codes or JSON shape are identified. | Decide whether Not Found is literal only for unavailable display fields, and approve status codes plus JSON shapes for missing hold and service/API failure. |
+| Should-fix | SF-1 | “Invalid patron phone” has no validation contract. The architecture permits an existing approved display, which may conflict with FR-9 if a malformed/blank/non-string phone is emitted differently. | Define what makes a patron phone missing or invalid and require the only unavailable value to be `Not Found`; do not echo or log phone text. |
+| Should-fix | SF-2 | API timeout/unavailable behavior is described but not specified across route, service, repository, and UI. No retry, timeout, or partial-result rule is agreed, creating implementation-dependent error shapes. | Decide the timeout boundary and a consistent graceful JSON/UI error shape; do not invent partial overdue records. |
+| Should-fix | SF-3 | Date parsing and the current library date need an explicit testable boundary. The architecture does not say where parsing, timezone conversion, and clock access occur or how malformed dates are normalized. | Make the overdue service own parsing and local-date acquisition, and inject or isolate the clock so date boundaries and DST behavior are testable. |
+| Should-fix | SF-4 | The page and API are expected to use the same records, but the architecture does not state whether the page route calls the API or both call the overdue service directly. This affects failure propagation and component boundaries. | Require both routes to call the overdue service directly; keep HTTP transport only at the route boundary and avoid a page-to-API loopback. |
+| Should-fix | SF-5 | The hold model/repository assumptions are too broad: “adapt the hold model” or “shared repository safeguards” could change existing status semantics or repository behavior that requirements say to preserve. | Limit changes to read-only overdue access and shared safety needed to prevent date parsing or missing-record crashes; do not alter hold statuses or existing list/pickup logic. |
+| Note | N-1 | Empty repositories and empty overdue results are similar but must remain distinct from missing hold and missing-file cases. The architecture can support this if the service contract is explicit. | Preserve an explicit result-or-error distinction and test empty collection separately from not-found and service-error outcomes. |
+| Note | N-2 | Invalid-date ties and ties between valid dated waits have no requirement beyond longest-first and no stated tie-breaker. Deterministic ordering should not depend on incidental source order unless source order is accepted. | Choose a stable tie-breaker or accept repository/source order for equal waits, and document the chosen behavior only if it affects tests or output. |
+| Note | N-3 | The excluded scope is preserved in the architecture, including no external notifications or hold-status changes. New repository code should not expand into notification, storage-format, or timezone-provider work. | Keep implementation constrained to the existing overdue route/service/repository boundary and existing display framework. |
 
-- The default pickup window is 7 days.
-- A supplied `days` value must be a positive integer; invalid values return
-  HTTP 400, while an absent value uses the default.
-- The server local timezone determines today and waiting-day calculations.
-- Ready holds without `readySince` are excluded.
-- Missing overdue-view phone values are the literal `Not Found`.
-- `GET /api/holds` remains unchanged, including its `null` phone values.
-- Existing list and pickup behavior remains intact.
+## Severity Summary
 
-The human resolved all findings in this review. The decisions are recorded
-below and the corresponding agreed changes are reflected in
-`artifacts/architecture.md`.
+- **Blocker:** BR-1, BR-2, BR-3
+- **Should-fix:** SF-1 through SF-5
+- **Note:** N-1 through N-3
 
-## Findings requiring decisions
+## Decisions Taken
 
-### DR-1 — Resolved decision: new API response contract
+No design decisions were supplied for this review. The existing requirements and architecture decisions remain unchanged.
 
-The requirements and architecture leave the successful response envelope,
-property names, and empty-result shape as `Not Found`. The existing
-application uses a `{"holds": [...]}` envelope, but the new endpoint is a
-new consumer contract and the page cannot be reviewed for compatibility
-without knowing whether it will consume that shape. This also leaves the
-waiting-days property name and the representation of each overdue hold
-undecided.
+## Open Questions
 
-**Decision:** `GET /api/holds/overdue` returns
-`{"holds":[{id,title,patron,readySince,status,phone,waitingDays}]}`.
-An empty successful response is `{"holds":[]}`. Invalid windows return HTTP
-400 with `{"error":"days must be a positive integer"}`.
-
-### DR-2 — Resolved decision: malformed `readySince`
-
-The catalog currently stores `readySince` as a string, and the new selection
-service must parse it to calculate calendar days. The requirements explicitly
-leave malformed or unparseable values as `Not Found`, so an implementation
-could accidentally crash the endpoint, omit the record, or return a guessed
-duration. The architecture repeats the gap but does not choose a safe
-failure behavior.
-
-**Decision:** Exclude holds with malformed `readySince` values and log a
-non-sensitive diagnostic. No fabricated waiting-days value is returned.
-
-### DR-3 — Resolved decision: calendar-day parsing and boundary behavior
-
-The current seed data uses date-only ISO strings, while the requirements
-mention date parsing and rounding rules beyond the calendar-day requirement
-as `Not Found`. It is therefore unclear how date-times, offsets, or a
-ready-since value at the local-day boundary are converted before comparing
-the wait with the configured window. This affects both inclusion and the
-reported waiting-days value.
-
-**Decision:** Accept `readySince` in `YYYY-MM-DD` server-local calendar-date
-format and calculate the calendar-day difference. Include a hold only when
-`waitingDays > days`.
-
-### DR-4 — Resolved decision: page control and request behavior
-
-The page must use the same window behavior as the API, but the control,
-whether the window is editable on the page, and the client loading sequence
-are all `Not Found`. The existing page only renders the existing list and
-does not have an overdue action. Without a decision, the page could omit the
-override, send an invalid or stale value, or fail to make the overdue action
-understandable.
-
-**Decision:** Add an `Overdue Holds` action and a positive-integer `days`
-input defaulting to 7. Invoke the request on the action; blank input uses 7.
-Invalid input is shown before a request is made. Existing list and pickup
-controls are preserved.
-
-### DR-5 — Resolved decision: API failure handling
-
-The architecture correctly says the page must not show a guessed list when
-the API fails, but the requirements leave retry, fallback, and exact user
-messaging as `Not Found`. The current page catches a failed initial request
-with a generic message, so the overdue action needs an explicit failure
-state that cannot be confused with a successful empty result.
-
-**Decision:** On failure, clear overdue rows, show a distinct error, and
-provide Retry. Never show stale overdue rows.
-
-## Notes
-
-### DR-6 — Note: deterministic time needs a test seam
-
-The API must use the server's local timezone, and the acceptance examples
-are anchored to 18 November 2026. The current code has no clock abstraction.
-The design review recommends a testable way to provide the current local date
-to the overdue calculation, while retaining the server local timezone in
-normal operation. This is a testability recommendation, not a new product
-requirement.
-
-### DR-7 — Note: compatibility coverage should protect the existing API
-
-The existing tests verify that `GET /api/holds` returns a missing phone as
-JSON `null` and that pickup behavior works. The implementation should retain
-those regression checks while adding overdue tests for ready/picked-up
-filtering, missing `readySince`, missing phone mapping, default and valid
-windows, invalid values, empty results, and date boundaries.
-
-## Review outcome
-
-All findings are resolved. The approved decisions are reflected in
-`artifacts/architecture.md`; no implementation plan is requested or provided in this
-step.
+1. BR-1: What existing application configuration key or mechanism defines the library timezone, and what should happen if it is missing or invalid?
+2. BR-2: What repository/file source contract distinguishes missing files, empty repositories, malformed hold data, and other repository failures?
+3. BR-3: What status codes and JSON shapes should the existing API use for a missing hold and for repository/service/API failures?
+4. SF-1: What exact value or format constitutes an invalid patron phone? No storage format or validation rule should be invented by implementation.
+5. SF-2: What timeout/error shape is required for unavailable API/repository operations, and should the UI show an error state only or a retry action?
+6. SF-3: How is the local current date and timezone exposed for deterministic tests, and is clock injection or an isolated date function consistent with the existing runtime?
+7. SF-4: Should both the page and API call the overdue service directly, or is there another approved application convention that avoids divergence?
+8. SF-5: Are any repository safeguards or hold-model adaptations actually required to implement overdue reads, or should they remain outside scope unless a crash or regression is reproduced?

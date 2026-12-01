@@ -1,188 +1,95 @@
-# Architecture — Overdue Hold Shelf
+# Lane Street Library Hold Shelf — Architecture
 
-## Scope
+## Recommendation
 
-This architecture supports HOLD-21 and the approved `artifacts/requirements.md` only. It
-adds an overdue-holds capability to the existing hold shelf without replacing
-the existing hold list or changing the pickup action.
+Add a small overdue domain/use-case layer to the existing hold-shelf application and use the same classification and sorting logic for both the HTML page and API. Preserve the existing hold list, pickup action, repository, and `GET /api/holds` behavior.
 
-## Component diagram
+The implementation should continue to use the application's existing runtime, web framework, templates, and repository/file access rather than introduce a separate service or dependency. JSON endpoints should remain server-generated from the application's domain models.
+
+## Component Diagram
 
 ```mermaid
 flowchart LR
-    L[Librarian]
-    P[Existing hold-shelf page]
-    O[Overdue-holds page view]
-    H[HTTP API handler]
-    V[Overdue days validator]
-    S[Overdue selection and waiting-day service]
-    C[Existing Catalog / hold data]
+    Librarian[("Librarian")] --> Page["Overdue Page Route"]
+    Librarian --> API["GET /api/holds/overdue"]
 
-    L -->|requests overdue view| P
-    P --> O
-    O -->|GET /api/holds/overdue?days=...| H
-    H --> V
-    V -->|valid positive integer or HTTP 400| H
-    H --> S
-    S --> C
-    C --> S
-    S -->|overdue holds, waiting days, phone value| H
-    H -->|successful result or clear error| O
-    O -->|overdue rows or no-results message| L
+    Page --> OverdueService["Overdue Hold Service"]
+    API --> OverdueService
 
-    P -->|existing list and pickup requests| H
-    H -->|unchanged existing behavior| P
+    OverdueService --> HoldRepository["Existing Hold Repository"]
+    HoldRepository --> Store[("Hold repository / data source")]
+
+    Page --> Templates["Existing Page Renderer"]
+    Templates --> Librarian
+
+    subgraph Existing Shelf
+        HoldList["Existing Hold List"]
+        Pickup["Existing Pickup Action"]
+        HoldAPI["GET /api/holds"]
+    end
+
+    HoldList --> HoldRepository
+    Pickup --> HoldRepository
+    HoldAPI --> HoldRepository
 ```
 
-## Components and responsibilities
+## Component Responsibilities
 
-### Existing hold-shelf page
+| Component | Responsibility |
+|---|---|
+| Librarian | Opens the overdue page or invokes the overdue API. |
+| Overdue Page Route | Calls the overdue service, passes classification results to the renderer, and renders a readable empty or error state. |
+| Overdue API Route | Calls the overdue service and returns the same records and error shape needed by clients. |
+| Overdue Hold Service | Determines readiness, local elapsed calendar days, overdue eligibility, sorting, missing phone text, and missing/invalid date text. It is the single source of overdue rules. |
+| Existing Hold Repository | Supplies hold records and preserves existing list/pickup/data behavior. |
+| Hold repository / data source | Stores the existing hold records. |
+| Existing Page Renderer | Renders overdue records and existing application pages consistently. |
+| Existing Hold List / Pickup / Hold API | Remain unchanged except for any shared repository safeguards needed to prevent regressions. |
 
-- Remains the page at `/`.
-- Keeps the existing hold list and pickup action.
-- Provides an understandable action and result for the overdue-holds view.
-- Provides an `Overdue Holds` action and a positive-integer `days` input.
-  The input defaults to 7; a blank input uses 7, and invalid input is shown
-  before any request is made.
-- Displays each returned overdue hold's waiting-day count and phone.
-- Displays the literal `Not Found` when the API returns that value for a
-  missing phone.
-- Communicates a successful no-results response and a clear invalid-window
-  error.
-- Must not display a guessed overdue list when the API request fails.
-- Requests the overdue endpoint when the `Overdue Holds` action is invoked.
-- On overdue-load failure, clears the overdue rows, shows a distinct error,
-  and provides a Retry action; it never shows stale overdue rows.
+## Technology Choice and Fit
 
-### HTTP API handler
+- **Retain the existing application stack:** Reusing the current runtime, routing, templates, and repository minimizes regression risk and avoids a new deployment unit.
+- **Small server-side overdue service:** Centralizes the 14-day rule and date-only arithmetic so the page and API cannot diverge.
+- **Existing repository abstraction:** Keeps source and persistence details behind the current boundary and makes missing-file and empty-repository behavior explicit.
+- **Plain JSON API response:** Matches a lightweight existing API convention and makes waiting-day values easy to serialize as integer or `Not Found`.
+- **Local timezone configuration:** A named application configuration value supplies the library timezone, allowing deterministic date-only arithmetic for both routes.
 
-- Preserves `GET /api/health`, `GET /api/holds`, and the existing pickup route.
-- Adds `GET /api/holds/overdue`.
-- Reads the optional `days` query parameter.
-- Uses the default window of 7 when `days` is absent.
-- Returns HTTP 400 for every supplied value that is not a positive integer,
-  with `{"error":"days must be a positive integer"}`.
-- Returns the overdue result, including waiting days and the phone value.
-- Returns a successful empty result when no hold qualifies.
-- Returns successful results as
-  `{"holds":[{"id":...,"title":...,"patron":...,"readySince":...,
-  "status":...,"phone":...,"waitingDays":...}]}`.
-- Returns `{"holds":[]}` for a successful empty result. The existing
-  `GET /api/holds` response and missing-phone representation remain unchanged.
+## Data Flow
 
-### Overdue days validator
+1. The librarian navigates to the overdue page or calls `GET /api/holds/overdue`.
+2. The route requests overdue holds from the overdue hold service.
+3. The service asks the existing repository for source holds and distinguishes an empty repository from a repository or file failure.
+4. The service filters to ready holds and excludes picked-up holds.
+5. It obtains the library's local current date and evaluates each ready hold:
+   - valid `readySince` with at least 14 elapsed local calendar days is dated-overdue;
+   - missing or invalid `readySince` is included as undated-overdue with `waitingDays: "Not Found"`;
+   - future, or fewer than 14 elapsed days, is omitted;
+   - `waitingDays` is never negative.
+6. Dated results sort by descending elapsed calendar days. Undated or invalid-date results follow all dated results.
+7. Patron phone is normalized to `Not Found` when missing, absent, or invalid.
+8. The API serializes the classified collection; an empty collection remains a successful empty JSON collection.
+9. The page renderer presents the same collection, or a readable `No overdue holds`/API error state.
+10. Repository, API, and missing-hold failures produce explicit readable results rather than stack traces or source-file details.
 
-- Distinguishes an absent `days` parameter from a supplied parameter.
-- Converts only positive integer values into the configured pickup window.
-- Rejects zero, negative, decimal, non-numeric, malformed, and valueless
-  supplied parameters.
-- Never silently falls back to another window for an invalid supplied value.
+## Secret and Patron-Phone Log Boundaries
 
-### Overdue selection and waiting-day service
-
-- Selects only holds whose status is `ready`, whose `readySince` is present,
-  and whose wait is longer than the configured pickup window.
-- Excludes picked-up holds and holds without `readySince`.
-- Calculates waiting days from `readySince` to today using the server's local
-  timezone.
-- Accepts `readySince` as a `YYYY-MM-DD` server-local calendar date and
-  calculates the calendar-day difference.
-- Includes a hold only when `waitingDays > days`.
-- Excludes a hold with malformed `readySince` and logs only a non-sensitive
-  diagnostic for that condition.
-- Adds the waiting-days value to each overdue result.
-- Converts a missing patron phone to the literal string `Not Found` for the
-  overdue API and page.
-- Does not alter the representation used by `GET /api/holds`.
-
-### Existing catalog and hold data
-
-- Remains the source of the existing holds and statuses.
-- Continues to support the existing list and pickup behavior.
-- Supplies the overdue service with hold identity, title, patron, status,
-  `readySince`, and phone data.
-- Does not require a replacement persistence system.
-
-Persistence, deployment, authentication, and bootstrap behavior are **Not
-Found**.
-
-## Technology choice
-
-Use the existing Python standard-library HTTP application and its current
-in-process catalog, with the overdue behavior implemented as an additive API
-and page capability.
-
-This fits the requirements because:
-
-- The application already exposes the required HTTP routes and serves the
-  existing page.
-- The standard library introduces no new dependency or deployment
-  requirement.
-- The current catalog already represents the data needed for filtering and
-  preserves pickup compatibility.
-- A small validation and selection boundary can enforce deterministic
-  `days` handling and the server-local-timezone rule.
-- The existing page can request and render the new endpoint while leaving
-  `GET /api/holds` unchanged.
-
-The exact production deployment technology and persistence technology are
-**Not Found**.
-
-## Data flow
-
-1. The librarian invokes the overdue-holds action on the existing page and,
-   where applicable, supplies a pickup-window value.
-2. The page requests `GET /api/holds/overdue`, optionally with `days`.
-3. The HTTP API handler passes a supplied `days` value to the validator.
-4. The validator uses 7 for an absent parameter, accepts a positive integer,
-   or returns HTTP 400 for an invalid supplied value. No hold list is guessed
-   for an invalid request.
-5. For a valid window, the overdue service reads the current holds from the
-   existing catalog.
-6. The service excludes picked-up holds, holds without `readySince`, and ready
-   holds that have not waited longer than the configured window.
-7. For each included hold, the service calculates calendar waiting days from
-   `readySince` to today using the server's local timezone and maps a missing
-   phone to `Not Found`.
-8. The API handler returns the successful overdue response using the
-   `{"holds":[...]}` envelope, or `{"holds":[]}` when empty. Invalid windows
-   return the agreed 400 error object.
-9. The page renders the returned overdue rows, including waiting days and
-   phone, or communicates that no ready hold is past the window. A failed
-   request clears rows, shows a distinct error, and offers Retry.
-10. Existing list and pickup requests continue through their existing routes
-    and behavior without using or changing the overdue response contract.
-
-## Secrets, patron data, and logging
-
-- No secrets are required by the approved requirements. Secret storage,
-  configuration, and rotation are **Not Found**.
-- Patron phone numbers are response data for the overdue view, not log data.
-- HTTP request, validation, selection, and UI error logging must not include
-  patron phone numbers, full overdue payloads, or secrets.
-- Error messages should identify an invalid window without echoing sensitive
-  hold or patron data.
-- The page renders phone values only in the overdue view and uses `Not Found`
-  for missing values.
-- The exact logging, redaction, retention, and observability mechanisms are
-  **Not Found**.
+- Secrets, credentials, tokens, and `.env` values must never enter domain objects, API responses, page content, or log records.
+- Repository and route errors log a safe category and, if useful, a non-sensitive error code; they must not log environment values, file contents, credentials, or absolute source details.
+- Patron phone numbers are not logged at all. The only patron-phone-derived value emitted to the overdue view or API is `Not Found` for unavailable input or the existing approved display if already provided by the application.
+- Validation and parsing should occur before rendering or serialization; malformed values must not be echoed.
+- The existing hold list and pickup behavior retain their current handling and must not begin logging phone numbers or secrets as part of this feature.
 
 ## Assumptions
 
-- The existing page, routes, catalog, and hold data remain the source of
-  existing behavior.
-- The server's local timezone is available to both API calculation and page
-  behavior through the server-produced response.
-- A hold is overdue only when its waiting period is strictly longer than the
-  configured pickup window.
-- `readySince` is a `YYYY-MM-DD` server-local calendar date for overdue
-  calculation. Malformed values are excluded and produce only a
-  non-sensitive diagnostic log.
-- The API and page use one shared overdue-selection behavior so they return
-  the same set of holds.
-- The overdue response uses the `holds` envelope and the agreed hold
-  properties, including `waitingDays`; an empty result is `{"holds":[]}`.
-- The page uses an `Overdue Holds` action and positive-integer `days` input
-  with the agreed default, pre-request validation, and retry/failure behavior.
-- Deployment, persistence, authentication, and observability requirements are
-  **Not Found**.
+- The application already has a repository abstraction and a web route/template or framework layer that can be extended without replacing existing behavior.
+- The library timezone can be supplied through existing application configuration. No external clock, notification provider, or external storage is required.
+- The existing hold model can expose `readySince`, patron phone, ready status, and picked-up status, or can be adapted without changing hold semantics.
+- Repository errors and missing holds can be represented distinctly from an empty repository.
+- The API error shape can follow the application's existing conventions while remaining readable and free of stack traces.
+- A patron phone is unavailable when it is missing, absent, or invalid for display; no phone validation or storage format changes are introduced.
+
+## Open Questions
+
+1. What existing application configuration key or mechanism defines the library's local timezone?
+2. What is the repository/file source's exact error contract for missing files versus an empty repository?
+3. What status code and JSON shape does the existing API use for service and not-found failures?

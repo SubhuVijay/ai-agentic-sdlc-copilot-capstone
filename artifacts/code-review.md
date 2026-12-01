@@ -1,101 +1,42 @@
-# Code Review — HOLD-21
+# Code Review — Lane Street Library Hold Shelf
 
-## Review scope and disposition
+## Correctness — FIX
 
-The implementation under `src/holdshelf/` and its relevant tests in
-`tests/test_holdshelf.py` were reviewed against `artifacts/requirements.md`,
-`artifacts/architecture.md`, `artifacts/design-review.md`, and `artifacts/impl-plan.md`. No production code
-or tests were changed during this review. All review areas below are marked
-with their disposition.
+- `src/holdshelf/overdue.py` uses a strict `waiting_days <= days` exclusion and its default is 7 days. This does not implement FR-2/FR-3: an exactly 14-calendar-day dated hold must be included and the default threshold must be 14.
+- `src/holdshelf/overdue.py` skips missing or malformed `readySince` values. FR-4/FR-5 require them to be included with `waitingDays: "Not Found"`. `test_missing_and_malformed_dates_are_excluded` in `tests/test_holdshelf.py` codifies the conflicting behavior.
+- FR-7 requires dated overdue records before invalid/missing-date records, ordered longest wait first. The current service neither includes missing/invalid records nor sorts dated records.
+- Characterization coverage in `tests/test_holdshelf.py` preserves the existing repository shape, ready/picked-up states, pickup transitions, and `GET /api/holds` envelope/payload; `src/holdshelf/catalog.py` and `src/holdshelf/server.py` show no T1 production-code mutation.
 
-## Correctness — pass
+## Security — PASS
 
-`src/holdshelf/server.py` adds the overdue route without changing the existing
-health, list, or pickup branches. `src/holdshelf/overdue.py` applies the
-`ready` and `readySince` filters, excludes picked-up holds, uses the strict
-`waitingDays > days` boundary, and maps a missing phone to `Not Found`.
-`ShelfApp._today` provides the test seam while the service's default
-`date.today()` uses the server's local date. The API envelope and empty result
-match the approved architecture.
+- `validate_days` in `src/holdshelf/overdue.py` and the duplicate-parameter check in `src/holdshelf/server.py` reject blank, non-integer, non-positive, and repeated `days` values with a 400 response.
+- The HTTP handler in `src/holdshelf/server.py` does not emit stack traces and suppresses access logs. Malformed-date warnings in `src/holdshelf/overdue.py` contain no patron phone, credential, token, or source detail.
+- Existing hold-list behavior retains `null` for a missing phone, while the overdue service maps a missing phone value to `Not Found`; tests demonstrate both behaviors in `tests/test_holdshelf.py`.
 
-The acceptance tests in `tests/test_holdshelf.py` cover H-1042, H-1048,
-H-0991, missing and malformed dates, the default and short windows, pickup
-state changes, missing-phone serialization, and an empty catalog. The page in
-`src/holdshelf/static/index.html` sends the same window to the API, renders
-waiting days and phone values, and preserves the existing list and pickup
-controls.
+## Error Handling — FIX
 
-## Security — pass
+- Missing holds, duplicate/already-picked-up holds, invalid days, unknown routes, and unknown pickup IDs have explicit readable responses in `src/holdshelf/server.py`, with coverage in `tests/test_holdshelf.py`.
+- Empty catalogs and empty overdue collections return `{"holds": []}` successfully, covered by `test_empty_success_and_empty_catalog`.
+- Missing and malformed `readySince` values are not handled gracefully as required: `src/holdshelf/overdue.py` omits and warns instead of including a record with `waitingDays: "Not Found"`.
+- Missing repository-file handling is outside the current in-memory `Catalog`; no file-based repository or repository-failure contract is implemented or changed to review.
 
-`validate_days` in `src/holdshelf/overdue.py`, together with the duplicate
-parameter check in `ShelfApp._overdue`, rejects non-positive, non-integer,
-blank, malformed, and repeated `days` values before selection. The page uses
-`textContent` for returned hold fields and error text rather than injecting
-response data as HTML. `src/holdshelf/static/index.html` also uses
-`encodeURIComponent` for the request value. No patron payload, phone number,
-secret, or credential is written to the diagnostic log; malformed-date
-logging in `overdue.py` is non-sensitive.
+## Test Coverage — FIX
 
-## Error Handling — pass
+- `tests/test_holdshelf.py` characterizes the seeded hold shape, pickup mutation semantics, existing list API, health, unknown routes, missing hold, missing phone, and empty catalog.
+- It lacks exactly-14-day coverage, descending dated-date sorting, missing/invalid-date inclusion with `waitingDays: "Not Found"`, and future-date non-negative waiting coverage.
+- `test_missing_and_malformed_dates_are_excluded` asserts behavior contrary to the requirements and should be replaced with inclusion and unavailable-text assertions.
+- A targeted run of `python -m unittest tests.test_holdshelf -v` passed 20 tests.
 
-`ShelfApp._overdue` returns a deterministic 400 error for invalid windows and
-a successful `{"holds": []}` for no matches. `select_overdue` excludes
-missing and malformed `readySince` values rather than fabricating a duration.
-The page clears overdue rows before loading and again on failure, distinguishes
-failure from the no-results message, and provides a Retry action in
-`loadOverdue` and `showOverdueError`. Empty catalogs are exercised by
-`test_empty_success_and_empty_catalog` in `tests/test_holdshelf.py`.
+## Code Clarity — PASS
 
-The requirements explicitly leave missing-file fallback behavior unspecified;
-the review therefore does not invent a fallback for the existing static-file
-route.
+- `Catalog`, `ShelfApp`, `validate_days`, and `select_overdue` separate repository, routing, validation, and selection responsibilities in `src/holdshelf/catalog.py`, `src/holdshelf/server.py`, and `src/holdshelf/overdue.py`.
+- Test names in `tests/test_holdshelf.py` clearly describe repository, pickup, API, validation, and acceptance behavior.
 
-## Test Coverage — pass
+## DRY — PASS
 
-`tests/test_holdshelf.py` contains both focused service tests and black-box
-`ShelfApp` acceptance tests. It verifies the approved date boundary and
-strict comparison, default and override behavior, every listed invalid-window
-category, duplicate query values, missing/malformed dates, missing phones,
-empty results, pickup exclusion after a state transition, and compatibility
-of `GET /api/holds` including its `null` phone representation. The page
-contract test checks the action, input, endpoint, rendered fields,
-no-results text, validation text, row clearing, and retry affordance.
+- Hold serialization is centralized in `Catalog.to_dict` in `src/holdshelf/catalog.py`.
+- Overdue classification is centralized in `select_overdue` in `src/holdshelf/overdue.py`, and route parsing is centralized in `ShelfApp` rather than duplicated by separate handlers.
 
-The page assertions are source-contract tests rather than browser execution
-tests, but the repository's existing standard-library test setup has no
-browser harness; the API and service behavior are covered through the public
-application interface.
+## Dependency Safety — PASS
 
-## Code Clarity — pass
-
-Responsibilities are separated into `validate_days` and `select_overdue` in
-`src/holdshelf/overdue.py`, route handling in `src/holdshelf/server.py`, and
-presentation behavior in `src/holdshelf/static/index.html`. Names such as
-`select_overdue`, `clearOverdueRows`, `renderOverdue`, and
-`showOverdueError` describe their behavior directly. The implementation is
-small enough that the filtering, validation, and response mapping are
-readable without relying on comments.
-
-## DRY Principle — pass
-
-The API and page share the API's single overdue-selection implementation:
-`ShelfApp._overdue` calls `select_overdue`, while the page consumes that
-response rather than reimplementing date filtering. Existing list and pickup
-behavior remains in the catalog and is not duplicated by the overdue path.
-The page's separate normal-list and overdue renderers have different
-contracts and fields, so they are not misleading copies that require a
-shared renderer.
-
-## Dependency Safety — pass
-
-`src/holdshelf/server.py` and `src/holdshelf/overdue.py` use only Python
-standard-library modules. No new package, lockfile change, or third-party
-dependency is introduced by the implementation, so there are no added
-package versions requiring vulnerability review. This is consistent with the
-standard-library technology choice in `artifacts/architecture.md` and the repository
-description in `README.md`.
-
-## Overall disposition
-
-No blocker or requirement gap was found. The implementation is suitable to
-advance to Step 7 verification.
+- Changed source and tests use Python's standard library and the local package; no third-party dependency or package version is introduced. No known-vulnerable dependency can be identified in the diff.
