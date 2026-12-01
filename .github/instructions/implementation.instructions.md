@@ -6,8 +6,8 @@ applyTo: "src/**,tests/**"
 
 # Implementation
 
-- Implement only the task the user approved in `impl-plan.md`.
-- Match behavior to `requirements.md` and the decisions in `design-review.md`.
+- Implement only the task the user approved in `artifacts/impl-plan.md`.
+- Match behavior to `artifacts/requirements.md` and the decisions in `artifacts/design-review.md`.
 - Name functions for the fact they collect or the failure they handle.
 - Share duplicated logic. Do not copy the same check into a second function.
 - Cover the happy path and the missing-field / `Not Found` case for the task you touch.

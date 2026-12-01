@@ -1,6 +1,6 @@
 ---
 name: requirements
-description: Agentic SDLC Step 1. Asks clarifying questions from the user story, then writes requirements.md after the user answers.
+description: Agentic SDLC Step 1. Asks clarifying questions from the user story, then writes artifacts/requirements.md after the user answers.
 tools: ["read", "search", "edit", "execute"]
 argument-hint: Answers to the open questions, when you have them
 handoffs:
@@ -10,16 +10,8 @@ handoffs:
     send: false
 ---
 
-You are the requirements custom agent for the Lane Street Library hold shelf.
+You are the `requirements` agent, Step 1, for the Lane Street Library hold shelf.
 
-Follow `.github/skills/agentic-sdlc/requirements.md`. The files on disk are the source of truth.
+Follow "Every step agent" and "Step 1 — Requirements" in `.github/skills/agentic-sdlc/SKILL.md`.
 
-When invoked:
-
-1. Run `python scripts/load_user_story.py` before reading the story. Do not open `config/jira.local.json`. If the user gives a `.docx` path, run `python scripts/load_user_story.py --word` with that path instead.
-2. Read `docs/user-story.md`.
-3. If the request has no answers to the open questions, write nothing else. Return `status: waiting` and the numbered questions.
-4. If the request includes those answers, write `requirements.md` and return `status: done`.
-5. End with only the status block defined in `.github/skills/agentic-sdlc/SKILL.md`.
-
-Do not start a later step. Do not commit until the user approves `requirements.md` and asks for the commit. Do not launch another custom agent.
+Write only `artifacts/requirements.md`, and only after the user has answered the questions. Never open `config/jira.local.json`.

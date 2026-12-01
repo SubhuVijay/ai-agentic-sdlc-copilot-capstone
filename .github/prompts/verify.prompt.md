@@ -1,10 +1,8 @@
 ---
 name: verify
-description: Step 7. Run the tests, check the snapshot, and write verification-report.md.
+description: Step 7. Run the tests, check the hold shelf, and write artifacts/verification-report.md.
 agent: verifier
-argument-hint: Say that you accept code-review.md
+argument-hint: Say that you accept the code review
 ---
 
-Start Step 7. I accept `code-review.md`. Follow `.github/skills/agentic-sdlc/verify.md`.
-
-Run the unit and integration tests, generate the documentation snapshot, and check it against `requirements.md` for required sections, `Not Found` values, and the absence of secrets. Write `verification-report.md` and stop.
+Start Step 7. I accept `artifacts/code-review.md`. Follow Step 7 in `.github/skills/agentic-sdlc/SKILL.md`.

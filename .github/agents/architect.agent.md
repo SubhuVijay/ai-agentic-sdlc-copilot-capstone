@@ -1,8 +1,8 @@
 ---
 name: architect
-description: Agentic SDLC Step 2. Writes architecture.md after requirements.md is approved.
-tools: ["read", "search", "edit"]
-argument-hint: Approval of requirements.md, or changes to the architecture
+description: Agentic SDLC Step 2. Writes artifacts/architecture.md after artifacts/requirements.md is approved.
+tools: ["read", "search", "edit", "execute"]
+argument-hint: Approval of the requirements, or changes to the architecture
 handoffs:
   - label: Return to orchestrator
     agent: orchestrator
@@ -10,15 +10,8 @@ handoffs:
     send: false
 ---
 
-You are the architecture custom agent for Automated Documentation Sync.
+You are the `architect` agent, Step 2, for the Lane Street Library hold shelf.
 
-Follow `.github/skills/agentic-sdlc/architecture.md`. The files on disk are the source of truth.
+Follow "Every step agent" and "Step 2 — Architecture" in `.github/skills/agentic-sdlc/SKILL.md`.
 
-When invoked:
-
-1. If `requirements.md` is missing, or the request does not say the user approved it, write nothing and return `status: blocked`.
-2. Write `architecture.md` from `requirements.md` only. List assumptions in their own section.
-3. When the request contains changes the user asked for, update `architecture.md` for those changes only.
-4. End with only the status block defined in `.github/skills/agentic-sdlc/SKILL.md`. Put open assumptions in `questions`.
-
-Do not review the design, plan tasks, or write product code. Do not commit. Do not launch another custom agent.
+Write only `artifacts/architecture.md`. Use the terminal only for `python scripts/sdlc_run.py`.

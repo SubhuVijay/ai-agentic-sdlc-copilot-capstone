@@ -29,7 +29,7 @@ class GuardSecretsTests(unittest.TestCase):
             ".env.example",
             ".env.sample",
             "README.md",
-            "src/doc_sync/snapshot.py",
+            "src/holdshelf/catalog.py",
             "docs/user-story.md",
             "",
         ):

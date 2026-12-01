@@ -1,7 +1,7 @@
 ---
 name: SDLC artifacts
-description: Shape of the SDLC markdown artifacts written at the repository root.
-applyTo: "requirements.md,architecture.md,design-review.md,impl-plan.md,code-review.md,verification-report.md"
+description: Shape of the SDLC markdown each step agent writes in artifacts/.
+applyTo: "artifacts/**/*.md"
 ---
 
 # SDLC artifacts
@@ -11,6 +11,7 @@ applyTo: "requirements.md,architecture.md,design-review.md,impl-plan.md,code-rev
 - For design review, give each finding a severity: blocker, should-fix, or note.
 - For the implementation plan, list dependencies and tasks that cannot start yet.
 - Do not delete an agreed decision. Ask the user first.
+- Write the file under `artifacts/`. Do not write it at the repository root or under `.github/`.
 
 ```markdown
 # Bad
