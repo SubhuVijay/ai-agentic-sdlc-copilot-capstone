@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import logging
 import re
 from datetime import date
 from typing import Iterable
 
-DEFAULT_DAYS = 7
+DEFAULT_DAYS = 14
 _POSITIVE_INTEGER = re.compile(r"[0-9]+\Z")
-_LOGGER = logging.getLogger(__name__)
 
 
 def validate_days(value: str | None) -> int:
@@ -29,34 +27,50 @@ def select_overdue(
     days: int = DEFAULT_DAYS,
     today: date | None = None,
 ) -> list[dict]:
-    """Return ready holds waiting strictly longer than ``days`` calendar days."""
+    """Return ready holds that meet the pickup-window rules."""
     current_date = date.today() if today is None else today
-    overdue: list[dict] = []
+    dated_overdue: list[tuple[int, dict]] = []
+    unavailable: list[dict] = []
     for hold in holds:
-        if hold.get("status") != "ready" or not hold.get("readySince"):
+        if hold.get("status") != "ready":
             continue
-        ready_since = hold["readySince"]
-        if not isinstance(ready_since, str) or not re.fullmatch(
-            r"\d{4}-\d{2}-\d{2}", ready_since
-        ):
-            _LOGGER.warning("Excluding a hold with malformed readySince")
-            continue
-        try:
-            ready_date = date.fromisoformat(ready_since)
-        except ValueError:
-            _LOGGER.warning("Excluding a hold with malformed readySince")
-            continue
+        ready_since = hold.get("readySince")
+        phone = hold.get("phone")
+        if not isinstance(phone, str) or not phone.strip():
+            phone = "Not Found"
 
-        waiting_days = (current_date - ready_date).days
-        if waiting_days <= days:
-            continue
-        overdue.append({
+        base_record = {
             "id": hold["id"],
             "title": hold["title"],
             "patron": hold["patron"],
             "readySince": ready_since,
             "status": hold["status"],
-            "phone": hold.get("phone") if hold.get("phone") is not None else "Not Found",
-            "waitingDays": waiting_days,
-        })
-    return overdue
+            "phone": phone,
+        }
+
+        if not ready_since:
+            unavailable.append({**base_record, "waitingDays": "Not Found"})
+            continue
+        if not isinstance(ready_since, str) or not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}", ready_since
+        ):
+            unavailable.append({**base_record, "waitingDays": "Not Found"})
+            continue
+        try:
+            ready_date = date.fromisoformat(ready_since)
+        except ValueError:
+            unavailable.append({**base_record, "waitingDays": "Not Found"})
+            continue
+
+        waiting_days = (current_date - ready_date).days
+        if waiting_days < 0:
+            continue
+        if waiting_days < days:
+            continue
+        dated_overdue.append((
+            waiting_days,
+            {**base_record, "waitingDays": waiting_days},
+        ))
+
+    dated_overdue.sort(key=lambda item: item[0], reverse=True)
+    return [record for _, record in dated_overdue] + unavailable

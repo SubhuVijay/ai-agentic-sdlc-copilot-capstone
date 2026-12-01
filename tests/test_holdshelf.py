@@ -17,6 +17,60 @@ class HoldShelfTests(unittest.TestCase):
             Hold("H-1048", "Braiding Sweetgrass", "Luis Ortega", "2026-11-16", "ready", None),
         ]))
 
+    def test_characterizes_seeded_repository_and_hold_shape(self):
+        catalog = Catalog()
+        holds = catalog.list_holds()
+
+        self.assertEqual([hold["id"] for hold in holds], [
+            "H-1042",
+            "H-1048",
+            "H-1102",
+            "H-0991",
+        ])
+        self.assertEqual(
+            list(holds[0]),
+            ["id", "title", "patron", "readySince", "status", "phone"],
+        )
+        by_id = {hold["id"]: hold for hold in holds}
+        self.assertEqual(by_id["H-1042"]["status"], "ready")
+        self.assertIsNone(by_id["H-1048"]["phone"])
+        self.assertEqual(by_id["H-0991"]["status"], "picked-up")
+
+    def test_characterizes_pickup_as_an_in_place_ready_to_picked_up_transition(self):
+        catalog = Catalog([
+            Hold("H-1", "One", "Patron A", "2026-11-01", "ready", "555-0101"),
+            Hold("H-2", "Two", "Patron B", "2026-11-02", "ready", None),
+        ])
+
+        outcome, hold = catalog.mark_picked_up("H-1")
+        self.assertEqual(outcome, "ok")
+        self.assertEqual(hold["status"], "picked-up")
+
+        by_id = {item["id"]: item for item in catalog.list_holds()}
+        self.assertEqual(by_id["H-1"]["status"], "picked-up")
+        self.assertEqual(by_id["H-2"]["status"], "ready")
+
+        outcome, hold = catalog.mark_picked_up("H-1")
+        self.assertEqual(outcome, "already")
+        self.assertEqual(hold["status"], "picked-up")
+        outcome, hold = catalog.mark_picked_up("H-MISSING")
+        self.assertEqual(outcome, "missing")
+        self.assertIsNone(hold)
+
+    def test_characterizes_existing_list_api_route_and_payload_shape(self):
+        status, body = self.app.handle("GET", "/api/holds")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(set(body), {"holds"})
+        by_id = {hold["id"]: hold for hold in body["holds"]}
+        self.assertEqual(set(by_id), {"H-1042", "H-1048"})
+        self.assertEqual(
+            set(by_id["H-1042"]),
+            {"id", "title", "patron", "readySince", "status", "phone"},
+        )
+        self.assertIsNone(by_id["H-1048"]["phone"])
+        self.assertNotIn("waitingDays", by_id["H-1042"])
+
     def test_health(self):
         status, body = self.app.handle("GET", "/api/health")
         self.assertEqual(status, 200)
@@ -55,7 +109,7 @@ class HoldShelfTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("Overdue Holds", page)
         self.assertIn('id="overdue-days"', page)
-        self.assertIn('value="7"', page)
+        self.assertIn('value="14"', page)
         self.assertIn("/api/holds/overdue?days=", page)
         self.assertIn("waitingDays", page)
         self.assertIn("Not Found", page)
@@ -85,18 +139,46 @@ class HoldShelfTests(unittest.TestCase):
              "readySince": "not-a-date", "status": "ready", "phone": None},
         ]
         result = select_overdue(holds, days=7, today=date(2026, 11, 18))
-        self.assertEqual([hold["id"] for hold in result], ["old"])
+        self.assertEqual(
+            [hold["id"] for hold in result],
+            ["old", "boundary", "missing", "bad"],
+        )
         self.assertEqual(result[0]["waitingDays"], 16)
         self.assertEqual(result[0]["phone"], "555-0100")
 
         short_result = select_overdue(holds, days=6, today=date(2026, 11, 18))
         self.assertEqual(
-            {hold["id"] for hold in short_result}, {"old", "boundary"}
+            {hold["id"] for hold in short_result},
+            {"old", "boundary", "missing", "bad"},
         )
         self.assertEqual(
             next(hold for hold in short_result if hold["id"] == "boundary")["phone"],
             "Not Found",
         )
+
+    def test_exactly_fourteen_future_sort_and_unavailable_order(self):
+        holds = [
+            {"id": "boundary", "title": "Boundary", "patron": "A",
+             "readySince": "2026-11-04", "status": "ready", "phone": "555-0100"},
+            {"id": "older", "title": "Older", "patron": "B",
+             "readySince": "2026-10-30", "status": "ready", "phone": "555-0101"},
+            {"id": "future", "title": "Future", "patron": "C",
+             "readySince": "2026-11-19", "status": "ready", "phone": None},
+            {"id": "missing", "title": "Missing", "patron": "D",
+             "readySince": None, "status": "ready", "phone": None},
+            {"id": "bad", "title": "Bad", "patron": "E",
+             "readySince": "invalid", "status": "ready", "phone": ""},
+        ]
+        result = select_overdue(holds, today=date(2026, 11, 18))
+        self.assertEqual(
+            [hold["id"] for hold in result],
+            ["older", "boundary", "missing", "bad"],
+        )
+        self.assertEqual(result[0]["waitingDays"], 19)
+        self.assertEqual(result[1]["waitingDays"], 14)
+        self.assertEqual(result[2]["waitingDays"], "Not Found")
+        self.assertEqual(result[3]["waitingDays"], "Not Found")
+        self.assertNotIn("future", {hold["id"] for hold in result})
 
     def test_overdue_api_contract_and_validation(self):
         app = ShelfApp(self.app.catalog, today=date(2026, 11, 18))
@@ -112,7 +194,7 @@ class HoldShelfTests(unittest.TestCase):
         self.assertEqual(status, 400)
         status, body = app.handle("GET", "/api/holds/overdue?days=2&days=3")
         self.assertEqual(status, 400)
-        self.assertEqual(validate_days(None), 7)
+        self.assertEqual(validate_days(None), 14)
         with self.assertRaises(ValueError):
             validate_days("1.5")
 
@@ -137,8 +219,13 @@ class OverdueAcceptanceTests(unittest.TestCase):
     def test_api_and_page_expose_the_same_overdue_contract(self):
         status, api_body = self.app.handle("GET", "/api/holds/overdue?days=7")
         self.assertEqual(status, 200)
-        self.assertEqual([hold["id"] for hold in api_body["holds"]], ["H-1042"])
+        self.assertEqual(
+            [hold["id"] for hold in api_body["holds"]],
+            ["H-1042", "H-NODATE", "H-BADDATE"],
+        )
         self.assertEqual(api_body["holds"][0]["waitingDays"], 16)
+        self.assertEqual(api_body["holds"][1]["waitingDays"], "Not Found")
+        self.assertEqual(api_body["holds"][2]["waitingDays"], "Not Found")
 
         status, page = self.app.handle("GET", "/")
         self.assertEqual(status, 200)
@@ -151,7 +238,10 @@ class OverdueAcceptanceTests(unittest.TestCase):
     def test_anchored_default_window_includes_only_the_approved_hold(self):
         status, body = self.app.handle("GET", "/api/holds/overdue")
         self.assertEqual(status, 200)
-        self.assertEqual([hold["id"] for hold in body["holds"]], ["H-1042"])
+        self.assertEqual(
+            [hold["id"] for hold in body["holds"]],
+            ["H-1042", "H-NODATE", "H-BADDATE"],
+        )
         self.assertNotIn("H-1048", {hold["id"] for hold in body["holds"]})
         self.assertNotIn("H-0991", {hold["id"] for hold in body["holds"]})
 
@@ -159,7 +249,10 @@ class OverdueAcceptanceTests(unittest.TestCase):
         status, body = self.app.handle("GET", "/api/holds/overdue?days=1")
         self.assertEqual(status, 200)
         by_id = {hold["id"]: hold for hold in body["holds"]}
-        self.assertEqual(set(by_id), {"H-1042", "H-1048"})
+        self.assertEqual(
+            set(by_id),
+            {"H-1042", "H-1048", "H-NODATE", "H-BADDATE"},
+        )
         self.assertEqual(by_id["H-1048"]["waitingDays"], 2)
         self.assertEqual(by_id["H-1048"]["phone"], "Not Found")
 
@@ -180,17 +273,23 @@ class OverdueAcceptanceTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertEqual(body, {"error": "days must be a positive integer"})
 
-    def test_missing_and_malformed_dates_are_excluded(self):
+    def test_missing_and_malformed_dates_are_included_as_not_found(self):
         status, body = self.app.handle("GET", "/api/holds/overdue?days=1")
         self.assertEqual(status, 200)
         result_ids = {hold["id"] for hold in body["holds"]}
-        self.assertNotIn("H-NODATE", result_ids)
-        self.assertNotIn("H-BADDATE", result_ids)
+        self.assertIn("H-NODATE", result_ids)
+        self.assertIn("H-BADDATE", result_ids)
+        by_id = {hold["id"]: hold for hold in body["holds"]}
+        self.assertEqual(by_id["H-NODATE"]["waitingDays"], "Not Found")
+        self.assertEqual(by_id["H-BADDATE"]["waitingDays"], "Not Found")
 
     def test_empty_success_and_empty_catalog(self):
         status, body = self.app.handle("GET", "/api/holds/overdue?days=100")
         self.assertEqual(status, 200)
-        self.assertEqual(body, {"holds": []})
+        self.assertEqual(
+            {hold["id"] for hold in body["holds"]},
+            {"H-NODATE", "H-BADDATE"},
+        )
 
         empty_app = ShelfApp(Catalog([]), today=date(2026, 11, 18))
         status, body = empty_app.handle("GET", "/api/holds/overdue")
@@ -208,7 +307,10 @@ class OverdueAcceptanceTests(unittest.TestCase):
 
         status, body = self.app.handle("GET", "/api/holds/overdue")
         self.assertEqual(status, 200)
-        self.assertEqual(body, {"holds": []})
+        self.assertEqual(
+            {hold["id"] for hold in body["holds"]},
+            {"H-NODATE", "H-BADDATE"},
+        )
 
     def test_existing_health_list_and_pickup_routes_remain_compatible(self):
         status, body = self.app.handle("GET", "/api/health")
